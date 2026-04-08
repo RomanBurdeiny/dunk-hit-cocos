@@ -1,4 +1,15 @@
-import { _decorator, Camera, Canvas, Component, Layers, Node, UITransform } from 'cc';
+import {
+  _decorator,
+  Camera,
+  Canvas,
+  Component,
+  director,
+  Layers,
+  Node,
+  UITransform,
+  view,
+  Widget,
+} from 'cc';
 import { DunkGameController } from './DunkGameController';
 import { disableAllCamerasExcept, ensureCanvasCamera } from './runtimeUiFactory';
 
@@ -14,8 +25,16 @@ export class DunkHitAutoStart extends Component {
   rootName = 'DunkHitRoot';
 
   onLoad(): void {
-    const scene = this.node.scene;
-    if (!scene) return;
+    /** Кадр 0: сцена / view иногда ещё не готовы — повторяем на следующем тике. */
+    this.scheduleOnce(() => this.bootstrapOnce(), 0);
+  }
+
+  private bootstrapOnce(): void {
+    const scene = this.node.scene ?? director.getScene();
+    if (!scene) {
+      console.error('[DunkHitAutoStart] Нет сцены (scene == null). Сохраните узел с этим скриптом в сцене и сделайте её Launch Scene.');
+      return;
+    }
 
     let root = scene.getChildByName(this.rootName);
     if (!root) {
@@ -24,7 +43,18 @@ export class DunkHitAutoStart extends Component {
       scene.addChild(root);
     }
 
-    if (!root.getComponent(UITransform)) root.addComponent(UITransform);
+    let tr = root.getComponent(UITransform);
+    if (!tr) tr = root.addComponent(UITransform);
+    const vs = view.getVisibleSize();
+    /** Без размера Canvas = 0×0 → весь UI невидим (Draw call ≈ 1). */
+    tr.setContentSize(Math.max(100, vs.width), Math.max(100, vs.height));
+    if (!root.getComponent(Widget)) {
+      const w = root.addComponent(Widget);
+      w.isAlignTop = w.isAlignBottom = w.isAlignLeft = w.isAlignRight = true;
+      w.top = w.bottom = w.left = w.right = 0;
+      w.alignMode = Widget.AlignMode.ON_WINDOW_RESIZE;
+    }
+
     if (!root.getComponent(Canvas)) root.addComponent(Canvas);
 
     ensureCanvasCamera(root);
@@ -35,7 +65,10 @@ export class DunkHitAutoStart extends Component {
       if (uiCam) break;
     }
     if (uiCam) {
+      uiCam.enabled = true;
       disableAllCamerasExcept(scene, uiCam);
+    } else {
+      console.error('[DunkHitAutoStart] Не найдена камера под Canvas — проверьте ensureCanvasCamera.');
     }
 
     if (!root.getComponent(DunkGameController)) {

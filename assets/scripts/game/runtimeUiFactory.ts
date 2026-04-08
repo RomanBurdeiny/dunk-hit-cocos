@@ -129,9 +129,10 @@ export function ensureCanvasCamera(host: Node): void {
 
 /** Отключает все камеры в поддереве, кроме UI (шаблонная Main Camera перестаёт перекрывать интерфейс). */
 export function disableAllCamerasExcept(root: Node, keep: Camera): void {
+  const keepNode = keep.node;
   const walk = (n: Node): void => {
     const cam = n.getComponent(Camera);
-    if (cam && cam !== keep) {
+    if (cam && n !== keepNode) {
       cam.enabled = false;
     }
     for (let i = 0; i < n.children.length; i++) {

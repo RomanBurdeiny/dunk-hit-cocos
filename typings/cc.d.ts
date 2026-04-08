@@ -20,15 +20,10 @@ declare module 'cc' {
     addComponent<T extends Component>(ctor: new (...args: unknown[]) => T): T;
   }
 
-  export class Scene {
-    getChildByName(name: string): Node | null;
-    addChild(node: Node): void;
-  }
-
   export class Node {
     active: boolean;
     scale: Vec3;
-    scene: Scene | null;
+    scene: Node | null;
     parent: Node | null;
     children: Node[];
     on(eventType: unknown, callback: unknown, target?: unknown, useCapture?: unknown): void;

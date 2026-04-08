@@ -95,7 +95,11 @@ export class DunkGameController extends Component {
     ensureCanvasCamera(this.node);
     this.rebuildLayout();
     if (!this.menuRoot) {
-      buildRuntimeGameUi(this);
+      try {
+        buildRuntimeGameUi(this);
+      } catch (e) {
+        console.error('[DunkGameController] buildRuntimeGameUi:', e);
+      }
     }
     this.wireUi();
     input.on(Input.EventType.TOUCH_START, this.onTouch, this);
