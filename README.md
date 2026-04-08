@@ -1,55 +1,38 @@
 # Dunk Hit (учебный клон механики)
 
-Проект для **Cocos Creator 3.8.x** (подойдёт и 3.6+) на **TypeScript** с разделением логики (`GameModel`, `BallPhysics`, `BasketDetector`) и отображения (`GamePresenter`).
+Проект для **Cocos Creator 3.8.x** (подойдёт и **3.6+**) на **TypeScript**: логика (`GameModel`, `BallPhysics`, `BasketDetector`) отделена от UI (`GamePresenter`).
 
-## Сборка сцены в редакторе
+## Быстрый запуск (минимум действий в редакторе)
 
-1. Установите [Cocos Dashboard](https://www.cocos.com/en/creator/download) и Creator **3.8.x**.
-2. Откройте папку проекта (`Файл → Открыть проект`). Дождитесь импорта скриптов (создастся `temp/`, обновится `tsconfig.json`).
-3. Создайте сцену **Main**: `assets/scenes/Main.scene`.
-4. На корневой **Canvas** повесьте компонент `DunkGameController` и назначьте ссылки:
+1. Установите [Cocos Dashboard](https://www.cocos.com/en/creator/download) и **Cocos Creator 3.8.x** (или 3.6+).
+2. **Вариант А — открыть только этот репозиторий:** `Файл → Открыть проект` → папка `dunk-hit-cocos`. Если сцены нет, создайте: `Файл → Новая сцена`, сохраните как `assets/scenes/Main.scene`, в иерархии оставьте стандартный **Canvas** (как в новом 2D-проекте).
+3. **Вариант Б — надёжнее:** в Dashboard создайте новый проект **Empty / 2D**, затем скопируйте в него папки **`assets`**, **`settings`**, **`package.json`**, **`tsconfig.json`**, **`typings`** из этого репозитория (замена/слияние). Откройте **готовую сцену** шаблона (с Canvas).
+4. Выберите узел **Canvas** (тот, на котором уже есть компонент **Canvas**).
+5. **Add Component → Custom Script → `DunkGameController`** — это единственная обязательная ручная настройка.  
+   **Не нужно** проставлять `menuRoot`, мяч, корзину и т.д.: если поля пустые, при запуске вызывается `buildRuntimeGameUi()` и интерфейс собирается из цветных спрайтов и лейблов.
+6. **Project → Project Settings → General** — назначьте текущую сцену **Launch Scene** (если редактор ещё не подставил её сам).
+7. Нажмите **Preview / Play (▶)**.
 
-| Свойство | Назначение |
-|----------|------------|
-| `menuRoot` | Корень UI меню (лого, рекорд, туториал, «TAP TO DUNK!») |
-| `gameOverRoot` | Панель «TIME OUT…», очки, рекорд, кнопка |
-| `tutorialLabel` | Пульсирующий текст подсказки |
-| `introTapLabel` | Текст вида «TAP TO DUNK!» |
-| `scoreLabel` | Счёт во время игры (под таймером по центру) |
-| `menuBestLabel` | Рекорд на экране меню |
-| `overScoreLabel` / `overBestLabel` | Итог и рекорд на финале |
-| `timeoutLabel` | Строка «TIME OUT…» |
-| `timerRoot` | Контейнер полоски таймера (скрывается до первого попадания) |
-| `timerBarSprite` | Спрайт заливки полоски (цвет меняется с голубого на красный при остатке < 1.5 с) |
-| `timerBarUi` | `UITransform` той же ноды — ширина = оставшееся время |
-| `timerFullWidth` | Ширина полоски при 100% (например 520) |
-| `ballNode` / `hoopNode` | Визуалы мяча и корзины |
-| `tryAgainButton` | Кнопка **TRY AGAIN** |
-| `ballBurst` | _(опционально)_ `ParticleSystem2D` на мяче |
-| `screenWrap` | _(опционально)_ включает бонус «вылет с одного края — появление с другого» |
+Опционально в инспекторе у `DunkGameController`: `ballBurst` (частицы), `screenWrap`, или свои ноды вместо автосборки (если задать `menuRoot` вручную, автогенерация **не** выполняется).
 
-**Таймер:** у спрайта заливки выставьте **Anchor (1, 0.5)** и привяжите к правому краю фона полоски, чтобы убывание шла **справа налево**.
+## Ручная привязка UI (если не нужен автоген)
 
-5. В **Project → Project Settings → Design Resolution** задайте, например, **720×1280**, **Fit Width** — как в `settings/v2/packages/project.json`.
-6. Сохраните сцену и назначьте её **стартовой** в **Project → Project Settings → General**.
+См. таблицу полей в истории коммитов или задайте всё в инспекторе согласно именам свойств в `DunkGameController.ts`. Для полоски таймера заливке нужен **Anchor (1, 0.5)**.
 
-## Механика (реализовано)
+## Механика
 
-- Экраны **А / Б / В**: меню → геймплей → таймаут.
-- Тап в любом месте: прыжок мяча к корзине, суммирование импульсов в воздухе.
-- Отскок от пола с «упругостью» от пика дуги.
-- Отражение от боковых границ (или **screen wrap** при флаге).
-- Первое попадание: старт таймера **5 с**, дальнейшие попадания сбрасывают таймер; при **≤ 1.5 с** полоска красная.
-- Корзина после гола — противоположная сторона и случайная высота в допустимых пределах.
+- Экраны меню → игра → таймаут; таймер после первого гола; 5 с, сброс при голе; красная полоска при остатке времени меньше 1.5 с.
 - Рекорд в `sys.localStorage` (`dunk_hit_best_v1`).
+
+## IDE без открытого Creator
+
+В репозитории есть `typings/cc.d.ts` и автономный `tsconfig.json`, чтобы VS Code / Cursor не ругались на модуль `cc` до генерации `temp/`.
 
 ## GitHub
 
 ```bash
-cd dunk-hit-cocos
-git init
-git add assets package.json settings tsconfig.json README.md .gitignore
-git commit -m "feat: dunk-hit gameplay (Cocos 3 + TypeScript)"
+git add .
+git commit -m "chore: update"
+git remote add origin https://github.com/<user>/<repo>.git
+git push -u origin main
 ```
-
-Далее создайте репозиторий на https://github.com и выполните `git remote add` / `git push`.

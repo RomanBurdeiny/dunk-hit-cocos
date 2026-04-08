@@ -20,6 +20,7 @@ import { GameModel } from '../core/GameModel';
 import { GamePhase } from '../core/GamePhase';
 import { GameLayout } from './GameLayout';
 import { GamePresenter } from './GamePresenter';
+import { buildRuntimeGameUi, ensureCanvasCamera } from './runtimeUiFactory';
 
 const { ccclass, property } = _decorator;
 
@@ -91,15 +92,21 @@ export class DunkGameController extends Component {
 
   onLoad(): void {
     this.hydrateBest();
+    ensureCanvasCamera(this.node);
     this.rebuildLayout();
+    if (!this.menuRoot) {
+      buildRuntimeGameUi(this);
+    }
     this.wireUi();
     input.on(Input.EventType.TOUCH_START, this.onTouch, this);
     view.on('canvas-resize', this.onResize, this);
   }
 
   onDestroy(): void {
+    this.unschedule(this.stopBurst);
     input.off(Input.EventType.TOUCH_START, this.onTouch, this);
     view.off('canvas-resize', this.onResize, this);
+    this.tryAgainButton?.node.off(Button.EventType.CLICK, this.onTryAgain, this);
   }
 
   start(): void {
@@ -112,6 +119,8 @@ export class DunkGameController extends Component {
 
     if (this.model.timerActive && this.model.tickTimer(dt)) {
       this.persistBest();
+      this.syncView();
+      return;
     }
 
     const b = this.layout.worldBounds();
@@ -161,13 +170,8 @@ export class DunkGameController extends Component {
   }
 
   private wireUi(): void {
-    if (
-      !this.menuRoot ||
-      !this.gameOverRoot ||
-      !this.ballNode ||
-      !this.hoopNode
-    ) {
-      console.warn('[DunkGameController] Не все корневые ноды назначены в инспекторе.');
+    if (!this.menuRoot || !this.gameOverRoot || !this.ballNode || !this.hoopNode) {
+      console.error('[DunkGameController] Не удалось собрать UI (wireUi).');
       return;
     }
     if (this.timeoutLabel) this.timeoutLabel.string = 'TIME OUT…';
