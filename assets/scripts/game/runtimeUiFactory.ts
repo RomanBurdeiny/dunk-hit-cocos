@@ -54,21 +54,38 @@ function addFullScreenWidget(node: Node): void {
   w.alignMode = Widget.AlignMode.ON_WINDOW_RESIZE;
 }
 
-function makeLabel(parent: Node, name: string, text: string, size: number, y: number): Label {
+function makeLabel(
+  parent: Node,
+  name: string,
+  text: string,
+  size: number,
+  y: number,
+  opts?: { multiline?: boolean; minH?: number },
+): Label {
   const n = new Node(name);
   uiLayer(n);
   n.setParent(parent);
   n.setPosition(0, y, 0);
+  const vw = view.getVisibleSize().width;
+  const maxW = Math.max(220, vw * 0.88);
   const tr = n.addComponent(UITransform);
-  tr.setContentSize(680, 120);
+  const h = opts?.minH ?? Math.max(48, size * 2.2);
+  tr.setContentSize(maxW, h);
   const lab = n.addComponent(Label);
   lab.string = text;
   lab.fontSize = size;
-  lab.lineHeight = size + 6;
+  lab.lineHeight = size + (opts?.multiline ? 8 : 4);
   lab.horizontalAlign = Label.HorizontalAlign.CENTER;
   lab.verticalAlign = Label.VerticalAlign.CENTER;
   lab.color = Color.WHITE.clone();
   lab.isBold = size >= 32;
+  lab.enableWrapText = !!opts?.multiline;
+  /** На узких экранах иначе текст уезжает за край (видно только «TAP TO»). */
+  if (opts?.multiline) {
+    lab.overflow = Label.Overflow.RESIZE_HEIGHT;
+  } else {
+    lab.overflow = Label.Overflow.SHRINK;
+  }
   return lab;
 }
 
@@ -121,30 +138,18 @@ export function buildRuntimeGameUi(c: DunkGameController): void {
   uiLayer(root);
   root.setParent(host);
   root.setSiblingIndex(host.children.length - 1);
+  root.addComponent(UITransform);
+  addFullScreenWidget(root);
 
   const halfH = view.getVisibleSize().height / 2;
+  const vw = view.getVisibleSize().width;
 
   const C_ORANGE = new Color(240, 140, 40, 255);
   const C_HOOP = new Color(190, 110, 100, 255);
   const C_BAR_BG = new Color(30, 40, 58, 255);
   const C_BTN = new Color(55, 160, 95, 255);
 
-  c.menuRoot = new Node('MenuRoot');
-  uiLayer(c.menuRoot);
-  c.menuRoot.setParent(root);
-  addFullScreenWidget(c.menuRoot);
-
-  makeLabel(c.menuRoot, 'Title', 'DUNK HIT', 54, halfH - 200);
-  c.menuBestLabel = makeLabel(c.menuRoot, 'MenuBest', 'Рекорд: 0', 28, halfH - 300);
-  c.tutorialLabel = makeLabel(
-    c.menuRoot,
-    'Tutorial',
-    'Тапайте в любое место,\nчтобы подбрасывать мяч к корзине.',
-    26,
-    halfH - 420,
-  );
-  c.introTapLabel = makeLabel(c.menuRoot, 'Intro', 'TAP TO DUNK!', 40, halfH - 560);
-
+  /** Сначала мяч/корзина (как фон), затем меню и HUD — подписи не перекрываются мячом. */
   c.ballNode = solidSpriteNode('Ball', 56, 56, C_ORANGE);
   c.ballNode.setParent(root);
 
@@ -152,23 +157,43 @@ export function buildRuntimeGameUi(c: DunkGameController): void {
   c.hoopNode.setParent(root);
   if (!c.hoopNode.getComponent(UIOpacity)) c.hoopNode.addComponent(UIOpacity);
 
+  c.menuRoot = new Node('MenuRoot');
+  uiLayer(c.menuRoot);
+  c.menuRoot.setParent(root);
+  addFullScreenWidget(c.menuRoot);
+
+  makeLabel(c.menuRoot, 'Title', 'DUNK HIT', 54, halfH - 140, { minH: 72 });
+  c.menuBestLabel = makeLabel(c.menuRoot, 'MenuBest', 'Рекорд: 0', 28, halfH - 230);
+  c.tutorialLabel = makeLabel(
+    c.menuRoot,
+    'Tutorial',
+    'Тапайте в любое место,\nчтобы подбрасывать мяч к корзине.',
+    26,
+    halfH - 320,
+    { multiline: true, minH: 120 },
+  );
+  c.introTapLabel = makeLabel(c.menuRoot, 'Intro', 'TAP TO DUNK!', 34, halfH - 480, { minH: 80 });
+
+  const barW = Math.min(540, vw * 0.82);
+
   c.timerRoot = new Node('TimerRoot');
   uiLayer(c.timerRoot);
   c.timerRoot.setParent(root);
   c.timerRoot.setPosition(0, halfH - 48, 0);
   const timerTr = c.timerRoot.addComponent(UITransform);
-  timerTr.setContentSize(540, 26);
+  timerTr.setContentSize(barW, 26);
 
-  const barBg = solidSpriteNode('TimerBg', 540, 24, C_BAR_BG);
+  const barBg = solidSpriteNode('TimerBg', barW, 24, C_BAR_BG);
   barBg.setParent(c.timerRoot);
   barBg.setPosition(0, 0, 0);
 
+  c.timerFullWidth = barW - 16;
   const fill = solidSpriteNode('TimerFill', c.timerFullWidth, 20, new Color(80, 180, 255, 255));
   fill.setParent(c.timerRoot);
   const fillUi = fill.getComponent(UITransform)!;
   fillUi.anchorX = 1;
   fillUi.anchorY = 0.5;
-  fill.setPosition(270, 0, 0);
+  fill.setPosition(barW / 2, 0, 0);
   c.timerBarSprite = fill.getComponent(Sprite)!;
   c.timerBarUi = fillUi;
 

@@ -58,6 +58,7 @@ declare module 'cc' {
   export class Label extends Component {
     static HorizontalAlign: { readonly CENTER: number };
     static VerticalAlign: { readonly CENTER: number };
+    static Overflow: { readonly SHRINK: number; readonly RESIZE_HEIGHT: number; readonly NONE: number };
     string: string;
     node: Node;
     fontSize: number;
@@ -66,6 +67,8 @@ declare module 'cc' {
     verticalAlign: number;
     color: Color;
     isBold: boolean;
+    enableWrapText: boolean;
+    overflow: number;
   }
 
   export class Sprite extends Component {
