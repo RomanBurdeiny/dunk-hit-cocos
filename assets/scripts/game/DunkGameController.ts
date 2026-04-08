@@ -128,8 +128,17 @@ export class DunkGameController extends Component {
   }
 
   private onResize(): void {
+    const phase = this.model.phase;
     this.rebuildLayout();
-    this.fullReset();
+    if (!this.layout || !this.ball || !this.presenter) return;
+    if (phase === GamePhase.Menu || phase === GamePhase.GameOver) {
+      this.fullReset();
+      return;
+    }
+    const b = this.layout.worldBounds();
+    this.ball.x = Math.min(b.right, Math.max(b.left, this.ball.x));
+    if (this.ball.y < b.floorY) this.ball.y = b.floorY;
+    this.syncView();
   }
 
   private rebuildLayout(): void {
