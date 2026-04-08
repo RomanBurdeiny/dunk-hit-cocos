@@ -108,6 +108,8 @@ declare module 'cc' {
   export class Camera extends Component {
     static ProjectionType: { readonly ORTHO: number };
     static ClearFlag: { readonly SOLID_COLOR: number; readonly DEPTH_ONLY: number };
+    enabled: boolean;
+    priority: number;
     projection: number;
     orthoHeight: number;
     near: number;

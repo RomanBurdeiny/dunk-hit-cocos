@@ -81,11 +81,8 @@ function makeLabel(
   lab.isBold = size >= 32;
   lab.enableWrapText = !!opts?.multiline;
   /** На узких экранах иначе текст уезжает за край (видно только «TAP TO»). */
-  if (opts?.multiline) {
-    lab.overflow = Label.Overflow.RESIZE_HEIGHT;
-  } else {
-    lab.overflow = Label.Overflow.SHRINK;
-  }
+  /** 3.8: RESIZE_HEIGHT; 2 = SHRINK — числа, чтобы не падать, если enum не прогружен. */
+  lab.overflow = opts?.multiline ? 3 : 2;
   return lab;
 }
 
@@ -123,9 +120,25 @@ export function ensureCanvasCamera(host: Node): void {
     const vs = view.getVisibleSize();
     camComp.orthoHeight = Math.max(vs.height / 2, 320);
     camComp.visibility = Layers.Enum.UI_2D;
+    /** Рисуем UI после прочих камер шаблона (иначе Main Camera даёт «пустой» кадр поверх канваса). */
+    camComp.priority = 100;
     canvas.cameraComponent = camComp;
     canvas.alignCanvasWithScreen = true;
   }
+}
+
+/** Отключает все камеры в поддереве, кроме UI (шаблонная Main Camera перестаёт перекрывать интерфейс). */
+export function disableAllCamerasExcept(root: Node, keep: Camera): void {
+  const walk = (n: Node): void => {
+    const cam = n.getComponent(Camera);
+    if (cam && cam !== keep) {
+      cam.enabled = false;
+    }
+    for (let i = 0; i < n.children.length; i++) {
+      walk(n.children[i]!);
+    }
+  };
+  walk(root);
 }
 
 /** Собирает всё дерево UI и игровые спрайты; заполняет поля DunkGameController. */

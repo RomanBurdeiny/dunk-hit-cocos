@@ -1,6 +1,6 @@
-import { _decorator, Canvas, Component, Layers, Node, UITransform } from 'cc';
+import { _decorator, Camera, Canvas, Component, Layers, Node, UITransform } from 'cc';
 import { DunkGameController } from './DunkGameController';
-import { ensureCanvasCamera } from './runtimeUiFactory';
+import { disableAllCamerasExcept, ensureCanvasCamera } from './runtimeUiFactory';
 
 const { ccclass, property } = _decorator;
 
@@ -28,6 +28,15 @@ export class DunkHitAutoStart extends Component {
     if (!root.getComponent(Canvas)) root.addComponent(Canvas);
 
     ensureCanvasCamera(root);
+
+    let uiCam: Camera | null = null;
+    for (let i = 0; i < root.children.length; i++) {
+      uiCam = root.children[i]!.getComponent(Camera);
+      if (uiCam) break;
+    }
+    if (uiCam) {
+      disableAllCamerasExcept(scene, uiCam);
+    }
 
     if (!root.getComponent(DunkGameController)) {
       root.addComponent(DunkGameController);
