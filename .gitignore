@@ -4,6 +4,8 @@ temp/
 build/
 profiles/
 native/
+node_modules/
+.creator/
 *.log
 .DS_Store
 Thumbs.db
