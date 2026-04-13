@@ -51,64 +51,6 @@ const TIMER_BAR_MAX = 540;
 const TIMER_BAR_FRAC = 0.82;
 const TIMER_BAR_INSET = 16;
 
-/**
- * Мяч: тень + тонкий обод; сверху узор **буквы Ж** (два «рога» снизу вверх к центру + перекладина),
- * как на кириллической букве; лёгкие дуги швов для объёма.
- */
-export function paintBasketball(g: Graphics, ui: UITransform, skin: Color = UI_BALL_SKIN): void {
-  const w = ui.width;
-  const h = ui.height;
-  const cx = w * (0.5 - ui.anchorX);
-  const cy = h * (0.5 - ui.anchorY);
-  const r = Math.min(w, h) * 0.5 - 1.5;
-  const seam = new Color(34, 32, 38, 255);
-  const seamSoft = new Color(52, 48, 56, 200);
-
-  g.clear();
-  g.fillColor = skin.clone();
-  g.circle(cx, cy, r);
-  g.fill();
-
-  g.fillColor = new Color(165, 72, 22, 108);
-  g.circle(cx - r * 0.22, cy - r * 0.36, r * 0.58);
-  g.fill();
-  g.fillColor = new Color(210, 118, 48, 55);
-  g.circle(cx - r * 0.12, cy - r * 0.28, r * 0.72);
-  g.fill();
-
-  g.lineWidth = Math.max(1.25, r * 0.05);
-  g.strokeColor = seamSoft.clone();
-  g.circle(cx, cy, Math.max(1, r - 0.95));
-  g.stroke();
-
-  const lwZh = Math.max(2.15, r * 0.078);
-  g.lineWidth = lwZh;
-  g.strokeColor = seam.clone();
-
-  /** Ж: левый луч (низ-слева → к верхней средней точке). */
-  g.moveTo(cx - r * 0.76, cy + r * 0.42);
-  g.quadraticCurveTo(cx - r * 0.32, cy + r * 0.02, cx - r * 0.06, cy - r * 0.72);
-  g.stroke();
-
-  /** Ж: правый луч (низ-справа → к той же вершине). */
-  g.moveTo(cx + r * 0.76, cy + r * 0.42);
-  g.quadraticCurveTo(cx + r * 0.32, cy + r * 0.02, cx + r * 0.06, cy - r * 0.72);
-  g.stroke();
-
-  /** Перекладина «Ж» (слегка наклонена, как в шрифте). */
-  g.moveTo(cx - r * 0.46, cy - r * 0.08);
-  g.quadraticCurveTo(cx, cy - r * 0.22, cx + r * 0.46, cy - r * 0.08);
-  g.stroke();
-
-  g.lineWidth = Math.max(1.45, r * 0.055);
-  g.strokeColor = seamSoft.clone();
-
-  /** Лёгкий «экватор» для читаемости баскетбольного шара. */
-  g.moveTo(cx - r * 0.88, cy - r * 0.06);
-  g.quadraticCurveTo(cx, cy + r * 0.18, cx + r * 0.88, cy - r * 0.06);
-  g.stroke();
-}
-
 function spriteFrameFromTexture(tex: Texture2D): SpriteFrame {
   const withImg = tex as Texture2D & { image?: ImageAsset };
   if (withImg.image) {
@@ -167,15 +109,52 @@ function attachSpriteChildFittingBox(
   spr.setSiblingIndex(parent.children.length - 1);
 }
 
-function attachBallSpriteChild(parent: Node, gfx: Graphics, diameter: number, frame: SpriteFrame): void {
-  attachSpriteChildFittingBox(parent, gfx, diameter, diameter, frame, 'BallTex');
+/** Спрайт мяча без предварительного Graphics (нет «мигания» вектор → текстура). */
+function attachBallSpriteToNode(parent: Node, diameter: number, frame: SpriteFrame): void {
+  parent.getChildByName('BallTex')?.destroy();
+  const boxW = diameter;
+  const boxH = diameter;
+  const { w: fw, h: fh } = spriteFramePixelSize(frame);
+  const scale = Math.min(boxW / fw, boxH / fh);
+  const dispW = fw * scale;
+  const dispH = fh * scale;
+
+  const spr = new Node('BallTex');
+  uiLayer(spr);
+  spr.setParent(parent);
+  spr.setPosition(0, 0, 0);
+  const sui = spr.addComponent(UITransform);
+  sui.setContentSize(dispW, dispH);
+  sui.anchorX = 0.5;
+  sui.anchorY = 0.5;
+  const sp = spr.addComponent(Sprite);
+  sp.sizeMode = Sprite.SizeMode.CUSTOM;
+  sp.color = Color.WHITE.clone();
+  sp.spriteFrame = frame;
+  spr.setSiblingIndex(parent.children.length - 1);
 }
 
-function loadBallTextureIntoNode(node: Node, gfx: Graphics, diameter: number): void {
+function revealBallNode(node: Node): void {
+  const op = node.getComponent(UIOpacity);
+  if (op) op.opacity = 255;
+}
+
+/** Только если `resources/ball` недоступен — простой круг, без старого «живописного» мяча. */
+function ballTextureLoadFallback(node: Node): void {
+  node.getChildByName('BallTex')?.destroy();
+  const ui = node.getComponent(UITransform);
+  if (!ui) return;
+  let gfx = node.getComponent(Graphics);
+  if (!gfx) gfx = node.addComponent(Graphics);
+  paintSolidCircle(gfx, ui, UI_BALL_SKIN);
+}
+
+function loadBallTextureIntoNode(node: Node, diameter: number): void {
   const tryAttach = (frame: SpriteFrame | null): boolean => {
     if (!frame) return false;
     try {
-      attachBallSpriteChild(node, gfx, diameter, frame);
+      attachBallSpriteToNode(node, diameter, frame);
+      revealBallNode(node);
       return true;
     } catch (e) {
       console.warn('[DunkHit] не удалось показать спрайт мяча', e);
@@ -201,7 +180,9 @@ function loadBallTextureIntoNode(node: Node, gfx: Graphics, diameter: number): v
       }
       resources.load('ball', SpriteFrame, (errSf, sf) => {
         if (!tryAttach(sf)) {
-          console.warn('[DunkHit] resources/ball.png не загрузился — векторный мяч.', errSf ?? errTex ?? errImg);
+          console.warn('[DunkHit] resources/ball не загрузился — запасной круг.', errSf ?? errTex ?? errImg);
+          ballTextureLoadFallback(node);
+          revealBallNode(node);
         }
       });
     });
@@ -252,9 +233,9 @@ function basketBallNode(diameter: number): Node {
   ui.setContentSize(diameter, diameter);
   ui.anchorX = 0.5;
   ui.anchorY = 0.5;
-  const gfx = node.addComponent(Graphics);
-  paintBasketball(gfx, ui);
-  loadBallTextureIntoNode(node, gfx, diameter);
+  /** Пока грузится `resources/ball`, мяч не виден — нет смены «первого» и «второго» вида. */
+  node.addComponent(UIOpacity).opacity = 0;
+  loadBallTextureIntoNode(node, diameter);
   return node;
 }
 
