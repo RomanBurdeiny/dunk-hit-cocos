@@ -1,30 +1,45 @@
 import {
   _decorator,
   Button,
+  Color,
   Component,
   EventTouch,
+  Graphics,
   input,
   Input,
   Label,
   Node,
   ParticleSystem2D,
-  Sprite,
-  sys,
   UITransform,
   Vec3,
   view,
 } from 'cc';
 import { BallPhysics } from '../core/BallPhysics';
 import { BasketDetector } from '../core/BasketDetector';
+import type { HoopCollisionResult } from '../core/HoopCollision';
 import { GameModel } from '../core/GameModel';
 import { GamePhase } from '../core/GamePhase';
+import { ballRollSpinStepDeg } from './ballRoll';
 import { GameLayout } from './GameLayout';
-import { GamePresenter } from './GamePresenter';
-import { buildRuntimeGameUi, ensureCanvasCamera } from './runtimeUiFactory';
+import { applyHoopDirectedTap, spinKickFromTapSign } from './gameTap';
+import { BestScoreStorage } from './bestScoreStorage';
+import { GamePresenter, type GamePresenterDeps } from './GamePresenter';
+import { HoopDebugOverlay } from './HoopDebugOverlay';
+import { advancePlayingPhysics } from './playingPhysics';
+import {
+  createBallSmokeTrailState,
+  resetBallSmokeTrailState,
+  tickBallSmokeTrail,
+} from './ballSmokeTrail';
+import {
+  buildRuntimeGameUi,
+  ensureCanvasCamera,
+  spawnBallTapBurst,
+  spawnFloorDustPuff,
+} from './runtimeUiFactory';
+import { paintSolidRect } from './uiPaint';
 
 const { ccclass, property } = _decorator;
-
-const STORAGE_KEY = 'dunk_hit_best_v1';
 
 @ccclass('DunkGameController')
 export class DunkGameController extends Component {
@@ -36,6 +51,10 @@ export class DunkGameController extends Component {
 
   @property(Label)
   tutorialLabel: Label | null = null;
+
+  /** Заголовок меню (если null — задаётся в buildRuntimeGameUi). */
+  @property(Label)
+  menuTitleLabel: Label | null = null;
 
   @property(Label)
   introTapLabel: Label | null = null;
@@ -58,8 +77,8 @@ export class DunkGameController extends Component {
   @property(Node)
   timerRoot: Node | null = null;
 
-  @property(Sprite)
-  timerBarSprite: Sprite | null = null;
+  @property(Graphics)
+  timerBarGraphics: Graphics | null = null;
 
   @property(UITransform)
   timerBarUi: UITransform | null = null;
@@ -76,19 +95,45 @@ export class DunkGameController extends Component {
   @property(Button)
   tryAgainButton: Button | null = null;
 
+  /** Узел с тенью+текстом «TRY AGAIN» (для пульсации на Game Over); задаётся в buildRuntimeGameUi. */
+  @property(Node)
+  tryAgainPulseTarget: Node | null = null;
+
   /** Доп.: частицы при тапе (жизнь ~1 с в настройках Burst) */
   @property(ParticleSystem2D)
   ballBurst: ParticleSystem2D | null = null;
 
-  /** Доп.: проход сквозь край экрана */
+  /** Горизонт: вышел справа — появляется слева и наоборот */
   @property
-  screenWrap = false;
+  screenWrap = true;
+
+  /** Показать линию проёма и центр коллайдера (тот же мир X/Y, что у мяча). */
+  @property
+  hoopColliderDebugDraw = false;
 
   private readonly model = new GameModel();
+  private readonly bestScoreStorage = new BestScoreStorage();
+  private readonly hoopDebug = new HoopDebugOverlay();
   private layout: GameLayout | null = null;
   private ball: BallPhysics | null = null;
   private readonly detector = new BasketDetector();
   private presenter: GamePresenter | null = null;
+
+  private readonly timerBarDefaultFill = new Color(80, 180, 255, 255);
+
+  /** Визуальный вращающийся угол мяча (градусы), накапливается от vx и тапов. */
+  private ballSpinDeg = 0;
+
+  private readonly hoopCollisionScratch: HoopCollisionResult = {
+    rimHit: false,
+    boardHit: false,
+    hitStrength: 0,
+  };
+
+  /** Любое касание обода в текущей попытке до засчёта — не идеальное попадание. */
+  private readonly rimTouchedThisAttempt = { current: false };
+  private readonly ballSmokeState = createBallSmokeTrailState();
+  private smokeTrailOn = false;
 
   onLoad(): void {
     this.hydrateBest();
@@ -103,12 +148,14 @@ export class DunkGameController extends Component {
     }
     this.wireUi();
     input.on(Input.EventType.TOUCH_START, this.onTouch, this);
+    input.on(Input.EventType.MOUSE_DOWN, this.onMouseDown, this);
     view.on('canvas-resize', this.onResize, this);
   }
 
   onDestroy(): void {
     this.unschedule(this.stopBurst);
     input.off(Input.EventType.TOUCH_START, this.onTouch, this);
+    input.off(Input.EventType.MOUSE_DOWN, this.onMouseDown, this);
     view.off('canvas-resize', this.onResize, this);
     this.tryAgainButton?.node.off(Button.EventType.CLICK, this.onTryAgain, this);
   }
@@ -123,34 +170,52 @@ export class DunkGameController extends Component {
 
     if (this.model.timerActive && this.model.tickTimer(dt)) {
       this.persistBest();
+      this.clearSmokeTrail();
       this.syncView();
       return;
     }
 
-    const b = this.layout.worldBounds();
-    this.ball.step(dt, b);
-    const hoop = this.layout.hoopHitBox(this.model.hoop.side, this.model.hoop.normalizedY);
-    this.detector.releaseIfClear(this.ball, hoop);
+    this.model.tickHoopOscillation(dt);
 
-    if (this.detector.tryScore(this.ball, hoop)) {
-      this.model.onBasketScored();
+    const phys = advancePlayingPhysics(
+      dt,
+      this.model,
+      this.layout,
+      this.ball,
+      this.detector,
+      this.hoopCollisionScratch,
+      this.rimTouchedThisAttempt,
+      this.screenWrap,
+      (strength, rimRelX) => this.presenter!.kickHoopRecoil(strength, rimRelX),
+    );
+
+    if (phys.basket) {
+      this.model.onBasketScored(phys.perfect);
+      /** Сначала позиция + scale кольца из модели, потом «вспышка» — иначе твин видит старый facing. */
+      this.syncView();
       this.presenter.flashHoop();
     }
 
+    this.ballSpinDeg -= ballRollSpinStepDeg(this.ball, dt);
+
+    if (phys.floorDust && this.ballNode?.parent) {
+      spawnFloorDustPuff(this.ballNode.parent, phys.floorDust.x, phys.floorDust.y);
+    }
+
+    this.updateBallSmokeTrail(dt);
     this.syncView();
   }
 
   private onResize(): void {
     const phase = this.model.phase;
+    this.presenter?.cancelRoundEnterIntro();
     this.rebuildLayout();
     if (!this.layout || !this.ball || !this.presenter) return;
     if (phase === GamePhase.Menu || phase === GamePhase.GameOver) {
       this.fullReset();
       return;
     }
-    const b = this.layout.worldBounds();
-    this.ball.x = Math.min(b.right, Math.max(b.left, this.ball.x));
-    if (this.ball.y < b.floorY) this.ball.y = b.floorY;
+    this.layout.clampBallToPlayBounds(this.ball, this.screenWrap);
     this.syncView();
   }
 
@@ -173,29 +238,33 @@ export class DunkGameController extends Component {
     this.ball.setScreenWrap(this.screenWrap);
   }
 
+  private presenterDeps(): GamePresenterDeps {
+    return {
+      menuRoot: this.menuRoot!,
+      gameOverRoot: this.gameOverRoot!,
+      tutorialLabel: this.tutorialLabel,
+      menuTitleLabel: this.menuTitleLabel,
+      introTapLabel: this.introTapLabel,
+      scoreLabel: this.scoreLabel,
+      menuBestLabel: this.menuBestLabel,
+      overScoreLabel: this.overScoreLabel,
+      overBestLabel: this.overBestLabel,
+      timerBarGraphics: this.timerBarGraphics,
+      timerBarUi: this.timerBarUi,
+      timerFullWidth: this.timerFullWidth,
+      timerRoot: this.timerRoot,
+      hoopNode: this.hoopNode!,
+      ballNode: this.ballNode!,
+      tryAgainPulseHolder: this.tryAgainPulseTarget,
+    };
+  }
+
   private wireUi(): void {
     if (!this.menuRoot || !this.gameOverRoot || !this.ballNode || !this.hoopNode) {
       console.error('[DunkGameController] Не удалось собрать UI (wireUi).');
       return;
     }
-    if (this.timeoutLabel) this.timeoutLabel.string = 'TIME OUT…';
-
-    this.presenter = new GamePresenter(
-      this.menuRoot,
-      this.gameOverRoot,
-      this.tutorialLabel,
-      this.introTapLabel,
-      this.scoreLabel,
-      this.menuBestLabel,
-      this.overScoreLabel,
-      this.overBestLabel,
-      this.timerBarSprite,
-      this.timerBarUi,
-      this.timerFullWidth,
-      this.timerRoot,
-      this.hoopNode,
-      this.ballNode,
-    );
+    this.presenter = new GamePresenter(this.presenterDeps());
 
     this.tryAgainButton?.node.on(Button.EventType.CLICK, this.onTryAgain, this);
   }
@@ -206,22 +275,57 @@ export class DunkGameController extends Component {
     this.fullReset();
   }
 
-  private onTouch(ev: EventTouch): void {
+  private onTouch(_ev: EventTouch): void {
+    this.handlePrimaryTap();
+  }
+
+  private onMouseDown(): void {
+    this.handlePrimaryTap();
+  }
+
+  private handlePrimaryTap(): void {
     if (!this.layout || !this.ball || !this.presenter) return;
 
     if (this.model.phase === GamePhase.Menu) {
       this.model.startFromMenu();
+      this.rimTouchedThisAttempt.current = false;
       this.detector.reset();
       this.presenter.pulseTutorial(false);
-      this.ball.reset(this.layout.ballStartX(), this.layout.ballStartY(), this.layout.floorY);
+      /** Старт игры с того же центра экрана, что и в меню (0,0); без «сползания» к полу. */
+      this.ball.reset(0, 0, this.layout.floorY);
+      this.ballSpinDeg = 0;
+      const { spinKickSign } = applyHoopDirectedTap(
+        this.ball,
+        this.layout,
+        this.model.hoop.side,
+        this.screenWrap,
+      );
+      this.ballSpinDeg -= spinKickFromTapSign(spinKickSign);
+      const slide = Math.max(300, view.getVisibleSize().width * 0.32);
+      const hoopEnd = new Vec3(
+        this.layout.hoopX(this.model.hoop.side),
+        this.layout.hoopYFromNormalized(this.model.hoop.normalizedY),
+        0,
+      );
+      this.presenter.playRoundEnterIntro(hoopEnd, this.model.hoop.side, slide);
       this.syncView();
       return;
     }
 
     if (this.model.phase === GamePhase.GameOver) return;
 
-    const hoopX = this.layout.hoopX(this.model.hoop.side);
-    this.ball.tapToward(hoopX);
+    const { burstWorldX, spinKickSign } = applyHoopDirectedTap(
+      this.ball,
+      this.layout,
+      this.model.hoop.side,
+      this.screenWrap,
+    );
+    this.ballSpinDeg -= spinKickFromTapSign(spinKickSign);
+
+    if (this.ballNode?.parent) {
+      spawnBallTapBurst(this.ballNode.parent, burstWorldX, this.ball.y);
+    }
+
     this.playTapVfx();
     this.syncView();
   }
@@ -241,44 +345,96 @@ export class DunkGameController extends Component {
     if (!this.layout) this.rebuildLayout();
     if (!this.layout || !this.ball || !this.presenter) return;
 
+    this.presenter.cancelRoundEnterIntro();
+
     this.ball.setScreenWrap(this.screenWrap);
     this.ball.reset(this.layout.ballStartX(), this.layout.ballStartY(), this.layout.floorY);
+    this.ballSpinDeg = 0;
     this.detector.reset();
+    this.rimTouchedThisAttempt.current = false;
+    this.clearSmokeTrail();
+    this.presenter.invalidateHoopFacing();
 
     if (this.timerBarUi) this.timerBarUi.width = this.timerFullWidth;
+    if (this.timerBarGraphics && this.timerBarUi) {
+      paintSolidRect(this.timerBarGraphics, this.timerBarUi, this.timerBarDefaultFill);
+    }
 
     this.syncView();
     this.presenter.pulseTutorial(this.model.phase === GamePhase.Menu);
+  }
+
+  private clearSmokeTrail(): void {
+    this.smokeTrailOn = false;
+    resetBallSmokeTrailState(this.ballSmokeState);
+  }
+
+  private updateBallSmokeTrail(dt: number): void {
+    if (!this.ballNode?.parent || !this.layout || !this.ball) return;
+    if (this.model.phase !== GamePhase.Playing) {
+      if (this.smokeTrailOn) {
+        this.smokeTrailOn = false;
+        resetBallSmokeTrailState(this.ballSmokeState);
+      }
+      return;
+    }
+    const snap = this.model.snapshot();
+    const want = snap.smokeTrailActive;
+    if (!want && this.smokeTrailOn) {
+      resetBallSmokeTrailState(this.ballSmokeState);
+    }
+    this.smokeTrailOn = want;
+    if (!want) return;
+
+    const bx = this.screenWrap ? this.layout.wrapWorldX(this.ball.x) : this.ball.x;
+    const by = this.ball.y;
+    tickBallSmokeTrail(
+      this.ballSmokeState,
+      this.ballNode.parent,
+      bx,
+      by,
+      this.ball.vx,
+      this.ball.vy,
+      dt,
+      true,
+    );
   }
 
   private syncView(): void {
     if (!this.layout || !this.ball || !this.presenter) return;
 
     const snap = this.model.snapshot();
-    const ballPos = new Vec3(this.ball.x, this.ball.y, 0);
+    const bx = this.screenWrap ? this.layout.wrapWorldX(this.ball.x) : this.ball.x;
+    const ballPos = new Vec3(bx, this.ball.y, 0);
     const hoopPos = new Vec3(
       this.layout.hoopX(this.model.hoop.side),
       this.layout.hoopYFromNormalized(this.model.hoop.normalizedY),
       0,
     );
-    this.presenter.sync(snap, ballPos, hoopPos);
+    this.presenter.sync(snap, ballPos, hoopPos, this.ballSpinDeg);
+    this.refreshHoopColliderDebug(snap.phase);
+  }
+
+  /** Визуализация проёма: не привязана к центру спрайта, а к rimCenterX из hit box. */
+  private refreshHoopColliderDebug(phase: GamePhase): void {
+    const parent = this.hoopNode?.parent;
+    if (!parent || !this.layout || !this.hoopNode) return;
+    this.hoopDebug.sync(
+      parent,
+      this.hoopNode.layer,
+      this.layout,
+      this.model.hoop.side,
+      this.model.hoop.normalizedY,
+      phase,
+      this.hoopColliderDebugDraw,
+    );
   }
 
   private hydrateBest(): void {
-    try {
-      const raw = sys.localStorage.getItem(STORAGE_KEY);
-      const n = raw ? parseInt(raw, 10) : 0;
-      if (!Number.isNaN(n)) this.model.seedBestScore(n);
-    } catch {
-      /* ignore */
-    }
+    this.model.seedBestScore(this.bestScoreStorage.read());
   }
 
   private persistBest(): void {
-    try {
-      sys.localStorage.setItem(STORAGE_KEY, String(this.model.bestScore));
-    } catch {
-      /* ignore */
-    }
+    this.bestScoreStorage.write(this.model.bestScore);
   }
 }

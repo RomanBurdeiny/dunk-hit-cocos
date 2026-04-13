@@ -1,5 +1,10 @@
+import type { BallPhysics, WorldBounds } from '../core/BallPhysics';
 import type { HoopHitBox } from '../core/BasketDetector';
-import type { WorldBounds } from '../core/BallPhysics';
+import {
+  HOOP_HIT_HALF_HEIGHT,
+  HOOP_HIT_HALF_WIDTH,
+  HOOP_RIM_OFFSET_FROM_ANCHOR_X,
+} from '../core/hoopDimensions';
 import { HoopSide } from '../core/HoopSide';
 
 /** Геометрия игровой зоны из размера видимой области (адаптив). */
@@ -40,18 +45,31 @@ export class GameLayout {
     return side === HoopSide.Right ? this.width / 2 - m : -this.width / 2 + m;
   }
 
+  /**
+   * Горизонталь тапа / полёта: «точка» за краем поля со стороны кольца,
+   * чтобы dx и импульс всегда были влево (Left) или вправо (Right), пока мяч в зоне.
+   */
+  hoopEdgeSteerTargetX(side: HoopSide): number {
+    const b = this.worldBounds();
+    const past = 280;
+    return side === HoopSide.Right ? b.right + past : b.left - past;
+  }
+
   hoopYFromNormalized(n: number): number {
     return this.playBottom + n * this.playHeight;
   }
 
   hoopHitBox(side: HoopSide, normalizedY: number): HoopHitBox {
-    const cx = this.hoopX(side);
+    const anchorX = this.hoopX(side);
     const cy = this.hoopYFromNormalized(normalizedY);
+    /** К центру поля: Right — проём левее якоря; Left — проём правее якоря. */
+    const rimDx = HOOP_RIM_OFFSET_FROM_ANCHOR_X * (side === HoopSide.Right ? -1 : 1);
     return {
-      centerX: cx,
+      anchorX,
+      rimCenterX: anchorX + rimDx,
       centerY: cy,
-      halfWidth: 55,
-      halfHeight: 62,
+      halfWidth: HOOP_HIT_HALF_WIDTH,
+      halfHeight: HOOP_HIT_HALF_HEIGHT,
     };
   }
 
@@ -61,5 +79,27 @@ export class GameLayout {
       right: this.width / 2 - 36,
       floorY: this.floorY,
     };
+  }
+
+  /** Горизонтальный «туннель»: вышел за край — тот же Y, X с противоположной стороны поля. */
+  wrapWorldX(x: number): number {
+    const b = this.worldBounds();
+    const span = b.right - b.left;
+    if (!(span > 0)) return x;
+    let nx = x;
+    while (nx < b.left) nx += span;
+    while (nx > b.right) nx -= span;
+    return nx;
+  }
+
+  /** После смены размера экрана: мяч остаётся в допустимой полосе X и не ниже пола. */
+  clampBallToPlayBounds(ball: BallPhysics, screenWrap: boolean): void {
+    const b = this.worldBounds();
+    if (screenWrap) {
+      ball.x = this.wrapWorldX(ball.x);
+    } else {
+      ball.x = Math.min(b.right, Math.max(b.left, ball.x));
+    }
+    if (ball.y < b.floorY) ball.y = b.floorY;
   }
 }

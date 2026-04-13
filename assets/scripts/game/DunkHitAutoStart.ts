@@ -48,6 +48,10 @@ export class DunkHitAutoStart extends Component {
     const vs = view.getVisibleSize();
     /** Без размера Canvas = 0×0 → весь UI невидим (Draw call ≈ 1). */
     tr.setContentSize(Math.max(100, vs.width), Math.max(100, vs.height));
+    /** Якорь по центру: (0,0) узла = центр экрана; иначе весь UI съезжает (центр «становится» правым краем). */
+    tr.anchorX = 0.5;
+    tr.anchorY = 0.5;
+    root.setPosition(0, 0, 0);
     if (!root.getComponent(Widget)) {
       const w = root.addComponent(Widget);
       w.isAlignTop = w.isAlignBottom = w.isAlignLeft = w.isAlignRight = true;
