@@ -1,3 +1,19 @@
 {
-  "extends": "./temp/tsconfig.cocos.json"
+  "compilerOptions": {
+    "target": "ES2015",
+    "module": "ES2015",
+    "lib": ["ES2016", "DOM"],
+    "strict": true,
+    "noEmit": true,
+    "experimentalDecorators": true,
+    "useDefineForClassFields": false,
+    "skipLibCheck": true,
+    "moduleResolution": "node",
+    "resolveJsonModule": true,
+    "baseUrl": ".",
+    "paths": {
+      "cc": ["typings/cc"]
+    }
+  },
+  "include": ["assets/**/*.ts", "typings/**/*.d.ts"]
 }
