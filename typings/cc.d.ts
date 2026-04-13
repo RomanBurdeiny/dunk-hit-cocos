@@ -224,7 +224,10 @@ declare module 'cc' {
   }
 
   export class ParticleSystem2D extends Component {
+    custom: boolean;
     spriteFrame: SpriteFrame | null;
+    duration: number;
+    emissionRate: number;
     resetSystem(): void;
     stopSystem(): void;
   }

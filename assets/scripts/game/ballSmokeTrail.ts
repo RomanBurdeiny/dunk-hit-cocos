@@ -1,85 +1,153 @@
-import { Color, Graphics, Layers, Node, tween, Tween, UITransform, UIOpacity, Vec3 } from 'cc';
+import {
+  Color,
+  ImageAsset,
+  Node,
+  ParticleSystem2D,
+  Rect,
+  resources,
+  Size,
+  SpriteFrame,
+  Texture2D,
+  UITransform,
+  Vec2,
+} from 'cc';
+
+/** Поля 2D-частиц в рантайме Cocos 3.8 (в typings частично). */
+type Ps2 = ParticleSystem2D & {
+  /** Без `true` движок ждёт .plist и игнорирует spriteFrame / emissionRate и т.д. */
+  custom?: boolean;
+  duration?: number;
+  emissionRate?: number;
+  life?: number;
+  lifeVar?: number;
+  totalParticles?: number;
+  angle?: number;
+  angleVar?: number;
+  speed?: number;
+  speedVar?: number;
+  startColor?: Color;
+  endColor?: Color;
+  startSize?: number;
+  endSize?: number;
+  startSpin?: number;
+  endSpin?: number;
+  endSpinVar?: number;
+  gravity?: Vec2;
+  spriteFrame?: SpriteFrame | null;
+};
 
 /**
- * «Дым» за мячом без ParticleSystem2D: в UI_2D слое частицы движка часто не видны.
- * Короткие круги с размытием масштаба и прозрачности — тот же приём, что у spawnFloorDustPuff.
+ * Хвост дыма за мячом: ParticleSystem2D на том же родителе, что и мяч (слой UI_2D).
+ * Без spriteFrame частицы не рисуются — подгружаем `resources/ball` как мягкую круглую текстуру.
  */
-export interface BallSmokeTrailState {
-  spawnAcc: number;
-}
+export function ensureBallSmokeTrail(parent: Node, ballNode: Node, layer: number): ParticleSystem2D {
+  let n = parent.getChildByName('BallSmokeTrail');
+  if (n) {
+    const existing = n.getComponent(ParticleSystem2D);
+    if (existing) {
+      const ps0 = existing as Ps2;
+      ps0.custom = true;
+      ensureParticleTexture(ps0, n);
+      return existing;
+    }
+  }
 
-export function createBallSmokeTrailState(): BallSmokeTrailState {
-  return { spawnAcc: 0 };
-}
+  n = new Node('BallSmokeTrail');
+  n.layer = layer;
+  n.setParent(parent);
+  const bi = ballNode.getSiblingIndex();
+  n.setSiblingIndex(Math.max(0, bi - 1));
 
-export function resetBallSmokeTrailState(state: BallSmokeTrailState): void {
-  state.spawnAcc = 0;
-}
-
-const SMOKE_INTERVAL = 0.034;
-const MIN_SPEED_SQ = 35 * 35;
-
-function spawnSmokePuff(parent: Node, x: number, y: number): void {
-  const n = new Node('smoke');
-  n.layer = Layers.Enum.UI_2D;
   const tr = n.addComponent(UITransform);
-  tr.setContentSize(24, 24);
+  tr.setContentSize(8, 8);
   tr.anchorX = 0.5;
   tr.anchorY = 0.5;
-  const gr = n.addComponent(Graphics);
-  const baseR = 3.2 + Math.random() * 2.4;
-  gr.fillColor = new Color(198, 200, 212, 150);
-  gr.circle(0, 0, baseR);
-  gr.fill();
-  const op = n.addComponent(UIOpacity);
-  op.opacity = 195;
-  n.setParent(parent);
-  n.setPosition(x, y, 0);
-  const dur = 0.48 + Math.random() * 0.18;
-  const scaleEnd = 2.4 + Math.random() * 0.85;
-  Tween.stopAllByTarget(n);
-  Tween.stopAllByTarget(op);
-  tween(n)
-    .to(dur, { scale: new Vec3(scaleEnd, scaleEnd, 1) }, { easing: 'quadOut' })
-    .start();
-  tween(op)
-    .to(dur, { opacity: 0 })
-    .call(() => n.destroy())
-    .start();
+
+  const ps = n.addComponent(ParticleSystem2D) as Ps2;
+  ps.custom = true;
+  ps.duration = -1;
+  ps.emissionRate = 0;
+  ps.life = 0.55;
+  ps.lifeVar = 0.28;
+  ps.totalParticles = 90;
+  ps.angle = 90;
+  ps.angleVar = 40;
+  ps.speed = 36;
+  ps.speedVar = 18;
+  ps.startColor = new Color(210, 212, 225, 200);
+  ps.endColor = new Color(130, 132, 145, 0);
+  ps.startSize = 12;
+  ps.endSize = 26;
+  ps.startSpin = 0;
+  ps.endSpin = 0;
+  ps.endSpinVar = 35;
+  ps.gravity = new Vec2(0, 10);
+
+  ensureParticleTexture(ps, n);
+  return ps as ParticleSystem2D;
 }
 
-/**
- * Вызывать каждый кадр в Playing при включённом дыме; позиция — за мячом по скорости.
- */
-export function tickBallSmokeTrail(
-  state: BallSmokeTrailState,
-  parent: Node,
-  x: number,
-  y: number,
-  vx: number,
-  vy: number,
-  dt: number,
-  active: boolean,
-): void {
-  if (!active) {
-    state.spawnAcc = 0;
-    return;
+function spriteFrameFromTexture(tex: Texture2D): SpriteFrame {
+  const withImg = tex as Texture2D & { image?: ImageAsset };
+  if (withImg.image) {
+    return SpriteFrame.createWithImage(withImg.image);
   }
-  const v2 = vx * vx + vy * vy;
-  if (v2 < MIN_SPEED_SQ) {
-    state.spawnAcc = 0;
-    return;
-  }
-  const v = Math.sqrt(v2);
-  const ox = (-vx / v) * 42;
-  const oy = (-vy / v) * 42;
-  state.spawnAcc += dt;
-  while (state.spawnAcc >= SMOKE_INTERVAL) {
-    state.spawnAcc -= SMOKE_INTERVAL;
-    spawnSmokePuff(
-      parent,
-      x + ox + (Math.random() - 0.5) * 12,
-      y + oy + (Math.random() - 0.5) * 12,
-    );
+  const sf = new SpriteFrame();
+  const w = Math.max(1, tex.width || 1);
+  const h = Math.max(1, tex.height || 1);
+  sf.texture = tex;
+  sf.rect = new Rect(0, 0, w, h);
+  sf.offset = new Vec2(0, 0);
+  sf.originalSize = new Size(w, h);
+  sf.packable = false;
+  return sf;
+}
+
+function ensureParticleTexture(ps: Ps2, holder: Node): void {
+  if (ps.spriteFrame) return;
+
+  const apply = (sf: SpriteFrame | null): void => {
+    if (!sf || !holder.parent) return;
+    ps.spriteFrame = sf;
+    ps.resetSystem();
+  };
+
+  resources.load('ball', ImageAsset, (errImg, img) => {
+    if (!errImg && img) {
+      try {
+        apply(SpriteFrame.createWithImage(img));
+        if (ps.spriteFrame) return;
+      } catch {
+        /* Texture2D / SpriteFrame */
+      }
+    }
+    resources.load('ball', Texture2D, (errTex, tex) => {
+      if (!errTex && tex) {
+        try {
+          apply(spriteFrameFromTexture(tex));
+          if (ps.spriteFrame) return;
+        } catch {
+          /* SpriteFrame */
+        }
+      }
+      resources.load('ball', SpriteFrame, (errSf, sf) => {
+        if (!sf) {
+          console.warn('[DunkHit] BallSmokeTrail: нет текстуры ball', errSf ?? errTex ?? errImg);
+          return;
+        }
+        apply(sf);
+      });
+    });
+  });
+}
+
+export function setSmokeTrailActive(ps: ParticleSystem2D | null, active: boolean): void {
+  if (!ps || !ps.node?.parent) return;
+  const p = ps as Ps2;
+  p.emissionRate = active ? 38 : 0;
+  if (active) {
+    ps.resetSystem();
+  } else {
+    ps.stopSystem();
   }
 }

@@ -26,11 +26,7 @@ import { BestScoreStorage } from './bestScoreStorage';
 import { GamePresenter, type GamePresenterDeps } from './GamePresenter';
 import { HoopDebugOverlay } from './HoopDebugOverlay';
 import { advancePlayingPhysics } from './playingPhysics';
-import {
-  createBallSmokeTrailState,
-  resetBallSmokeTrailState,
-  tickBallSmokeTrail,
-} from './ballSmokeTrail';
+import { ensureBallSmokeTrail, setSmokeTrailActive } from './ballSmokeTrail';
 import {
   buildRuntimeGameUi,
   ensureCanvasCamera,
@@ -132,7 +128,7 @@ export class DunkGameController extends Component {
 
   /** Любое касание обода в текущей попытке до засчёта — не идеальное попадание. */
   private readonly rimTouchedThisAttempt = { current: false };
-  private readonly ballSmokeState = createBallSmokeTrailState();
+  private ballSmokePs: ParticleSystem2D | null = null;
   private smokeTrailOn = false;
 
   onLoad(): void {
@@ -202,7 +198,7 @@ export class DunkGameController extends Component {
       spawnFloorDustPuff(this.ballNode.parent, phys.floorDust.x, phys.floorDust.y);
     }
 
-    this.updateBallSmokeTrail(dt);
+    this.updateBallSmokeTrail();
     this.syncView();
   }
 
@@ -366,38 +362,41 @@ export class DunkGameController extends Component {
 
   private clearSmokeTrail(): void {
     this.smokeTrailOn = false;
-    resetBallSmokeTrailState(this.ballSmokeState);
+    setSmokeTrailActive(this.ballSmokePs, false);
   }
 
-  private updateBallSmokeTrail(dt: number): void {
+  private updateBallSmokeTrail(): void {
     if (!this.ballNode?.parent || !this.layout || !this.ball) return;
     if (this.model.phase !== GamePhase.Playing) {
       if (this.smokeTrailOn) {
         this.smokeTrailOn = false;
-        resetBallSmokeTrailState(this.ballSmokeState);
+        setSmokeTrailActive(this.ballSmokePs, false);
       }
       return;
     }
     const snap = this.model.snapshot();
     const want = snap.smokeTrailActive;
-    if (!want && this.smokeTrailOn) {
-      resetBallSmokeTrailState(this.ballSmokeState);
+    if (want && !this.ballSmokePs) {
+      this.ballSmokePs = ensureBallSmokeTrail(this.ballNode.parent, this.ballNode, this.ballNode.layer);
     }
-    this.smokeTrailOn = want;
-    if (!want) return;
+    if (this.ballSmokePs && want !== this.smokeTrailOn) {
+      this.smokeTrailOn = want;
+      setSmokeTrailActive(this.ballSmokePs, want);
+    } else {
+      this.smokeTrailOn = want;
+    }
+    if (!want || !this.ballSmokePs) return;
 
     const bx = this.screenWrap ? this.layout.wrapWorldX(this.ball.x) : this.ball.x;
     const by = this.ball.y;
-    tickBallSmokeTrail(
-      this.ballSmokeState,
-      this.ballNode.parent,
-      bx,
-      by,
-      this.ball.vx,
-      this.ball.vy,
-      dt,
-      true,
-    );
+    const v = Math.hypot(this.ball.vx, this.ball.vy);
+    let ox = -32;
+    let oy = 0;
+    if (v > 40) {
+      ox = (-this.ball.vx / v) * 42;
+      oy = (-this.ball.vy / v) * 42;
+    }
+    this.ballSmokePs.node.setPosition(bx + ox, by + oy, 0);
   }
 
   private syncView(): void {
