@@ -1,8 +1,8 @@
 import { Color, Label, Node, UITransform, view } from 'cc';
 import { uiLayer } from './uiPaint';
 
-const LABEL_WIDTH_MIN = 220;
-const LABEL_WIDTH_FRAC = 0.88;
+export const LABEL_WIDTH_MIN = 220;
+export const LABEL_WIDTH_FRAC = 0.88;
 
 export type StyledLabelOpts = {
   multiline?: boolean;

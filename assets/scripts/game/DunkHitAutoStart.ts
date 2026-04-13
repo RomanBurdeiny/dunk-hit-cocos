@@ -12,6 +12,7 @@ import {
 } from 'cc';
 import { DunkGameController } from './DunkGameController';
 import { disableAllCamerasExcept, ensureCanvasCamera } from './runtimeUiFactory';
+import { applyResponsiveDesignResolution } from './viewSizing';
 
 const { ccclass, property } = _decorator;
 
@@ -43,6 +44,7 @@ export class DunkHitAutoStart extends Component {
       scene.addChild(root);
     }
 
+    applyResponsiveDesignResolution();
     let tr = root.getComponent(UITransform);
     if (!tr) tr = root.addComponent(UITransform);
     const vs = view.getVisibleSize();

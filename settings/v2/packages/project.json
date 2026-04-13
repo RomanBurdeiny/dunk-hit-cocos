@@ -3,7 +3,7 @@
     "designResolution": {
       "width": 720,
       "height": 1280,
-      "fitHeight": false,
+      "fitHeight": true,
       "fitWidth": true
     }
   },

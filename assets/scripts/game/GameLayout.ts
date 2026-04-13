@@ -41,7 +41,7 @@ export class GameLayout {
   }
 
   hoopX(side: HoopSide): number {
-    const m = 140;
+    const m = Math.min(160, Math.max(88, this.width * 0.19));
     return side === HoopSide.Right ? this.width / 2 - m : -this.width / 2 + m;
   }
 

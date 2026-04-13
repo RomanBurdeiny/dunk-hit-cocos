@@ -30,10 +30,12 @@ import { ensureBallSmokeTrail, setSmokeTrailActive } from './ballSmokeTrail';
 import {
   buildRuntimeGameUi,
   ensureCanvasCamera,
+  relayoutRuntimeGameUi,
   spawnBallTapBurst,
   spawnFloorDustPuff,
 } from './runtimeUiFactory';
 import { paintSolidRect } from './uiPaint';
+import { applyResponsiveDesignResolution } from './viewSizing';
 
 const { ccclass, property } = _decorator;
 
@@ -130,8 +132,10 @@ export class DunkGameController extends Component {
   private readonly rimTouchedThisAttempt = { current: false };
   private ballSmokePs: ParticleSystem2D | null = null;
   private smokeTrailOn = false;
+  private inResize = false;
 
   onLoad(): void {
+    applyResponsiveDesignResolution();
     this.hydrateBest();
     ensureCanvasCamera(this.node);
     this.rebuildLayout();
@@ -203,24 +207,33 @@ export class DunkGameController extends Component {
   }
 
   private onResize(): void {
-    const phase = this.model.phase;
-    this.presenter?.cancelRoundEnterIntro();
-    this.rebuildLayout();
-    if (!this.layout || !this.ball || !this.presenter) return;
-    if (phase === GamePhase.Menu || phase === GamePhase.GameOver) {
-      this.fullReset();
-      return;
+    if (this.inResize) return;
+    this.inResize = true;
+    try {
+      applyResponsiveDesignResolution();
+      relayoutRuntimeGameUi(this);
+      const phase = this.model.phase;
+      this.presenter?.cancelRoundEnterIntro();
+      this.rebuildLayout();
+      if (!this.layout || !this.ball || !this.presenter) return;
+      if (phase === GamePhase.Menu || phase === GamePhase.GameOver) {
+        this.fullReset();
+        return;
+      }
+      this.layout.clampBallToPlayBounds(this.ball, this.screenWrap);
+      this.syncView();
+    } finally {
+      this.inResize = false;
     }
-    this.layout.clampBallToPlayBounds(this.ball, this.screenWrap);
-    this.syncView();
   }
 
   private rebuildLayout(): void {
     const vs = view.getVisibleSize();
     const w = vs.width;
     const h = vs.height;
-    const topR = Math.min(220, h * 0.14);
-    const botR = Math.min(200, h * 0.12);
+    const short = Math.min(w, h);
+    const topR = Math.min(220, short * 0.14);
+    const botR = Math.min(200, short * 0.12);
     this.layout = new GameLayout(w, h, topR, botR);
     if (!this.layout) return;
     const floor = this.layout.floorY;

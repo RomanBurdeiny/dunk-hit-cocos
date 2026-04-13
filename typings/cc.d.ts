@@ -245,7 +245,12 @@ declare module 'cc' {
     EventType: { readonly TOUCH_START: unknown; readonly MOUSE_DOWN: unknown };
   };
 
+  export class ResolutionPolicy {
+    static SHOW_ALL: number;
+  }
+
   export const view: {
+    setDesignResolutionSize(width: number, height: number, resolutionPolicy: ResolutionPolicy | number): void;
     getVisibleSize(): { width: number; height: number };
     on(type: string, callback: (...args: unknown[]) => void, target?: unknown): void;
     off(type: string, callback: (...args: unknown[]) => void, target?: unknown): void;

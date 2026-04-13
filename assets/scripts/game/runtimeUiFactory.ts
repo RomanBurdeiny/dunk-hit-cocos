@@ -32,7 +32,7 @@ import {
   HOOP_VISUAL_W,
   RIM_OPEN_HALF,
 } from '../core/hoopDimensions';
-import { makeStyledMenuLabel } from './styledLabels';
+import { LABEL_WIDTH_FRAC, LABEL_WIDTH_MIN, makeStyledMenuLabel } from './styledLabels';
 import {
   UI_BALL_SKIN,
   UI_GAME_OVER_DIM,
@@ -663,4 +663,95 @@ export function buildRuntimeGameUi(c: DunkGameController): void {
   c.tryAgainButton = btn;
 
   c.gameOverRoot.active = false;
+}
+
+function refreshMenuLabelHoldersWidth(holder: Node | null, cap?: number): void {
+  if (!holder) return;
+  const vw = view.getVisibleSize().width;
+  const maxW = Math.max(LABEL_WIDTH_MIN, vw * LABEL_WIDTH_FRAC);
+  const w = cap != null ? Math.min(cap, maxW) : maxW;
+  for (let i = 0; i < holder.children.length; i++) {
+    const ch = holder.children[i]!;
+    const tr = ch.getComponent(UITransform);
+    if (tr) tr.setContentSize(w, tr.height);
+  }
+}
+
+/** После смены ориентации или размера окна: полноэкранные слои, таймер, подписи, Game Over. */
+export function relayoutRuntimeGameUi(c: DunkGameController): void {
+  const auto = c.node.getChildByName('__AUTO_UI__');
+  if (!auto) return;
+
+  const vs = view.getVisibleSize();
+  const w = vs.width;
+  const h = vs.height;
+  const halfH = h * 0.5;
+  const short = Math.min(w, h);
+
+  const setLayer = (n: Node | null, tw: number, th: number): void => {
+    if (!n) return;
+    const tr = n.getComponent(UITransform);
+    if (tr) tr.setContentSize(tw, th);
+  };
+
+  setLayer(auto, w, h);
+  if (c.menuRoot) setLayer(c.menuRoot, w, h);
+
+  const titleY = halfH - Math.min(110, short * 0.14);
+  const bestY = halfH - Math.min(205, short * 0.26);
+  const introY = -halfH * 0.34;
+  c.menuRoot?.getChildByName('Title')?.setPosition(0, titleY, 0);
+  c.menuRoot?.getChildByName('MenuBest')?.setPosition(0, bestY, 0);
+  c.menuRoot?.getChildByName('Intro')?.setPosition(0, introY, 0);
+
+  refreshMenuLabelHoldersWidth(c.menuTitleLabel?.node.parent ?? null);
+  refreshMenuLabelHoldersWidth(c.menuBestLabel?.node.parent ?? null);
+  refreshMenuLabelHoldersWidth(c.introTapLabel?.node.parent ?? null);
+
+  const scoreY = halfH - Math.min(110, short * 0.14);
+  c.scoreLabel?.node.parent?.setPosition(0, scoreY, 0);
+  refreshMenuLabelHoldersWidth(c.scoreLabel?.node.parent ?? null, 280);
+
+  const barW = Math.min(TIMER_BAR_MAX, w * TIMER_BAR_FRAC);
+  if (c.timerRoot) {
+    c.timerRoot.setPosition(0, halfH - Math.min(48, short * 0.06), 0);
+    c.timerRoot.getComponent(UITransform)?.setContentSize(barW, 26);
+    const barBg = c.timerRoot.getChildByName('TimerBg');
+    const fill = c.timerRoot.getChildByName('TimerFill');
+    if (barBg) {
+      const bgTr = barBg.getComponent(UITransform);
+      if (bgTr) bgTr.setContentSize(barW, 24);
+      barBg.setPosition(0, 0, 0);
+    }
+    if (fill) fill.setPosition(barW / 2, 0, 0);
+    c.timerFullWidth = barW - TIMER_BAR_INSET;
+    if (c.timerBarUi && c.timerBarGraphics) {
+      c.timerBarUi.width = c.timerFullWidth;
+      paintSolidRect(c.timerBarGraphics, c.timerBarUi, UI_TIMER_BAR_FILL);
+    }
+  }
+
+  const goK = Math.min(1, halfH / 380);
+  const goY = (yx: number): number => yx * goK;
+  c.gameOverRoot?.getChildByName('Timeout')?.setPosition(0, goY(120), 0);
+  c.gameOverRoot?.getChildByName('OverScore')?.setPosition(0, goY(40), 0);
+  c.gameOverRoot?.getChildByName('OverBest')?.setPosition(0, goY(-30), 0);
+  c.tryAgainButton?.node.setPosition(0, goY(-200), 0);
+  refreshMenuLabelHoldersWidth(c.gameOverRoot?.getChildByName('Timeout') ?? null);
+  refreshMenuLabelHoldersWidth(c.gameOverRoot?.getChildByName('OverScore') ?? null);
+  refreshMenuLabelHoldersWidth(c.gameOverRoot?.getChildByName('OverBest') ?? null);
+  refreshMenuLabelHoldersWidth(c.tryAgainButton?.node.getChildByName('TryAgainTxt') ?? null, 258);
+
+  const dim = c.gameOverRoot?.getChildByName('Dim');
+  if (dim) {
+    dim.getComponent(UITransform)?.setContentSize(
+      Math.max(2400, w * DIM_MARGIN_W),
+      Math.max(3200, h * DIM_MARGIN_H),
+    );
+  }
+
+  const hostTr = c.node.getComponent(UITransform);
+  if (hostTr) hostTr.setContentSize(Math.max(100, w), Math.max(100, h));
+
+  ensureCanvasCamera(c.node);
 }
