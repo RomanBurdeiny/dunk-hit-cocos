@@ -3,7 +3,9 @@ local/
 temp/
 build/
 profiles/
-native/
+# Только корневая папка экспорта под нативные платформы. Паттерн `native/` скрывал
+# бы ещё и `web-export/assets/*/native/` с PNG из веб-сборки Cocos.
+/native/
 node_modules/
 .creator/
 *.log
