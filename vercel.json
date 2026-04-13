@@ -1,0 +1,12 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "installCommand": "echo 'skip'",
+  "buildCommand": "test -f web-export/index.html || (echo 'Скопируйте сборку Cocos: build/web-mobile/* -> web-export/' && exit 1)",
+  "outputDirectory": "web-export",
+  "headers": [
+    {
+      "source": "/(.*).wasm",
+      "headers": [{ "key": "Content-Type", "value": "application/wasm" }]
+    }
+  ]
+}
