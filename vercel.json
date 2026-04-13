@@ -1,7 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "installCommand": "echo 'skip'",
-  "buildCommand": "test -f web-export/index.html || (echo 'Скопируйте сборку Cocos: build/web-mobile/* -> web-export/' && exit 1); test -n \"$(find web-export/assets -type f \\( -name '*.png' -o -name '*.jpg' -o -name '*.webp' \\) -print -quit 2>/dev/null)\" || (echo 'В web-export нет растровых ассетов (assets/*/native/). Скопируйте полный вывод web-mobile; в .gitignore должен быть /native/, а не native/.' && exit 1)",
+  "buildCommand": "test -f web-export/index.html||exit 1;test -n \"$(find web-export/assets -type f \\( -name '*.png' -o -name '*.jpg' -o -name '*.webp' \\) -print -quit 2>/dev/null)\"||exit 1",
   "outputDirectory": "web-export",
   "headers": [
     {
